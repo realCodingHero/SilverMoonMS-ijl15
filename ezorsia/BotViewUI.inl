@@ -3,7 +3,7 @@
 // Included by MapleHelperUI.inl inside its anonymous namespace. The server owns every rule and
 // price: a teleport always asks for a fresh quote first, then sends back what was confirmed.
 
-struct BotPlace {int id=0,map=0,channel=0,flags=0;int64_t cost=0;std::wstring name,mapName,reason;};
+struct BotPlace {int id=0,map=0,channel=0,flags=0;int64_t cost=0;std::wstring name,mapName,reason;MapleProtocol::Row hire;}; // hire: a bot's list row, else id 0
 // v83 AvatarLook: a 12-byte reference-counted header, then packed fields (see 0x004E749A).
 #pragma pack(push,1)
 struct NativeLook {
@@ -19,6 +19,8 @@ struct BotViewState {
     BotPlace ask;int waiting=0;DWORD waitingSince=0;bool confirming=false;std::wstring error;
     // The same small window hires a bot: its row as it was when the player clicked, and the hours.
     bool hiring=false;MapleProtocol::Row hire;int hours=1;
+    // The info window asks for a fresh price first; its outcome is shown in the small window for a while.
+    bool quoteHire=false;std::wstring outcome;DWORD outcomeSince=0;
     // Filters and sorting are local to this view. job: 0 all, 1 beginner, 2..6 the five classes.
     // focus: 0 none, 1 name, 2 lowest level, 3 highest level. shown holds indexes into rows.
     std::wstring search,levels[2];int job=0,focus=0;bool sortJob=false,ascending=false;std::vector<int> shown;
@@ -171,12 +173,13 @@ int BotSend(int action,int arg,int arg2=0,int64_t arg3=0) {
     int seq=++helper.sequence;auto bytes=MapleProtocol::Request(action,seq,arg,arg2,arg3);
     helper.pending[seq]={action,GetTickCount()};helper.lastSend=GetTickCount();HelperSendNow(bytes);return seq;
 }
-void AskBotWarp(int id) {
+void AskBotPlace(int id,bool hire) {
     if(botView.waiting && GetTickCount()-botView.waitingSince<10000)return;
-    botView.hiring=false;botView.confirming=false;botView.error.clear();Hide(warpAskWindow);
+    botView.hiring=false;botView.confirming=false;botView.quoteHire=hire;botView.error.clear();botView.outcome.clear();Hide(warpAskWindow);
     botView.waiting=BotSend(MapleProtocol::Profile,id,MapleProtocol::ProfilePlaceOnly);botView.waitingSince=GetTickCount();
 }
-void CloseBotAsk(){botView.waiting=0;botView.hiring=false;botView.confirming=false;botView.error.clear();Hide(warpAskWindow);}
+void AskBotWarp(int id){AskBotPlace(id,false);}
+void CloseBotAsk(){botView.waiting=0;botView.hiring=false;botView.confirming=false;botView.quoteHire=false;botView.error.clear();botView.outcome.clear();Hide(warpAskWindow);}
 bool BotAskReady() {
     return !botView.waiting && botView.error.empty() && (botView.ask.flags&MapleProtocol::PlaceWarpable) && helper.meso>=botView.ask.cost;
 }
@@ -215,7 +218,7 @@ int BotOtherMode(){return (botView.hire.flags&MapleProtocol::BotMate)?MapleProto
 bool BotHasOther(){return (botView.hire.flags&(MapleProtocol::BotMate|MapleProtocol::BotHuntsHere)) || BotMinutes(botView.hire);}
 void OpenBotHire(const MapleProtocol::Row& row) {
     if(botView.waiting && GetTickCount()-botView.waitingSince<10000)return;
-    botView.waiting=0;botView.confirming=false;botView.error.clear();botView.hiring=true;botView.hire=row;botView.hours=1;Show(warpAskWindow);Invalidate(warpAskWindow);
+    botView.waiting=0;botView.confirming=false;botView.quoteHire=false;botView.error.clear();botView.outcome.clear();botView.hiring=true;botView.hire=row;botView.hours=1;Show(warpAskWindow);Invalidate(warpAskWindow);
 }
 void SendBotRecruit(int mode,int64_t price=0) {
     helper.status.clear();botView.confirming=true;
@@ -359,6 +362,7 @@ void PaintBotAsk(Window& w) {
     Fill(dc,{5,5,width-5,19},RGB(255,255,255));Write(dc,{10,5,width-24,19},botView.hiring?Format(Text(L"bvHireTitle"),botView.hire.label):Text(L"mhAskTitle"));CloseButton(w,dc,width-20);
     const auto& a=botView.ask;int y=32;bool warpable=(a.flags&MapleProtocol::PlaceWarpable)!=0;
     if(!botView.error.empty())TextBlock(dc,{16,y,width-16,y+84},botView.error,Palette::Red);
+    else if(!botView.outcome.empty())TextBlock(dc,{16,y,width-16,y+84},botView.outcome,Palette::Green);
     else if(botView.hiring)PaintBotHire(w,dc,width,height);
     else {
         bool market=(a.flags&MapleProtocol::PlaceFreeMarket)!=0;
@@ -371,16 +375,16 @@ void PaintBotAsk(Window& w) {
             Write(dc,{16,y+16,width-16,y+30},botView.confirming?Text(L"processing"):Text(L"meso")+L": "+Amount(helper.meso),helper.meso>=a.cost?Palette::Muted:Palette::Red);
         }
     }
-    int bar=height-26;bool plain=!botView.hiring || !botView.error.empty();
-    if(botView.error.empty() && plain)ButtonAt(w,dc,HelperAskYes,{width/2-84,bar,width/2-4,bar+17},L"mhAskYes",BotAskReady());
-    if(plain)ButtonAt(w,dc,HelperAskNo,{width/2+4,bar,width/2+84,bar+17},botView.error.empty()?L"cancel":L"close");
+    int bar=height-26;bool told=!botView.error.empty() || !botView.outcome.empty(),plain=!botView.hiring || told;
+    if(!told && plain)ButtonAt(w,dc,HelperAskYes,{width/2-84,bar,width/2-4,bar+17},L"mhAskYes",BotAskReady());
+    if(plain)ButtonAt(w,dc,HelperAskNo,{width/2+4,bar,width/2+84,bar+17},told?L"close":L"cancel");
     GdiFlush();for(int i=0;i<width*height;++i)img.pixels[i]=(img.pixels[i]&0xFFFFFF)|(DWORD(shape[i])<<24);
 }
-void ConfirmBotAsk(){if(botView.hiring)ConfirmBotHire();else ConfirmBotWarp();}
+void ConfirmBotAsk(){if(!botView.outcome.empty())CloseBotAsk();else if(botView.hiring)ConfirmBotHire();else ConfirmBotWarp();}
 void BotAskClick(int id) {
     if(id==HelperAskYes)ConfirmBotAsk();
     else if(id==HelperAskNo || id==1)CloseBotAsk();
-    else if(!botView.hiring || botView.waiting || !botView.error.empty())return;
+    else if(!botView.hiring || botView.waiting || !botView.error.empty() || !botView.outcome.empty())return;
     else if(id==BotHireOther){if(BotHasOther())SendBotRecruit(BotOtherMode());}
     else if(id==BotHoursLess || id==BotHoursMore) {
         botView.hours=(std::max)(1,(std::min)(MapleProtocol::RecruitMaxHours,botView.hours+(id==BotHoursMore?1:-1)));Invalidate(warpAskWindow);
@@ -388,7 +392,7 @@ void BotAskClick(int id) {
 }
 void BotAskKey(unsigned key){if(key==VK_ESCAPE)CloseBotAsk();else if(key==VK_RETURN)ConfirmBotAsk();}
 void BotAskUpdate() {
-    if(!InField()){CloseBotAsk();return;}
+    if(!InField() || (!botView.outcome.empty() && GetTickCount()-botView.outcomeSince>5000)){CloseBotAsk();return;}
     if(botView.waiting && GetTickCount()-botView.waitingSince>10000){botView.waiting=0;botView.confirming=false;botView.error=Text(L"bvTimeout");Invalidate(warpAskWindow);}
 }
 
@@ -402,10 +406,10 @@ constexpr DWORD UserInfoMethods=0x00B3BE64,UserInfoInput=0x00B3BE18;
 // The plain page is PlaceExtra pixels taller than its artwork: the native code builds its canvas from
 // this height, so moving, hit testing and page changes stay native. The mount, pet and collection
 // pages keep their own size and do not show the place.
-constexpr int PlaceExtra=40,PlaceEdge=5,PlaceWidth=275,PlaceHeight=PlaceExtra+PlaceEdge,PlaceButtonId=1;
+constexpr int PlaceExtra=40,PlaceEdge=5,PlaceWidth=275,PlaceHeight=PlaceExtra+PlaceEdge,PlaceButtonId=1,RecruitButtonId=2;
 constexpr DWORD PlainPageHeight=0x008FFB62;
 constexpr int PlaceArtHeight=199,PlaceTop=PlaceArtHeight-PlaceEdge; // the panel replaces the footer's own bottom edge
-constexpr RECT PlaceLabel{8,2,57,18},PlaceStreet{59,2,215,18},PlaceStreetWide{59,2,267,18},PlaceName{8,21,267,37},PlaceButton{219,1,267,18};
+constexpr RECT PlaceLabel{8,2,57,18},PlaceStreet{59,2,215,18},PlaceStreetWide{59,2,267,18},PlaceName{8,21,267,37},PlaceButton{219,1,267,18},PlaceNameShort{8,21,215,37},RecruitButton{219,21,267,38};
 using UserInfoSetFn=void(__thiscall*)(void*,int,const char*,int,int,int,int,int,int,int);
 using UserInfoLookFn=int(__thiscall*)(void*,const void*);
 using UserInfoButtonFn=void(__thiscall*)(void*,unsigned,unsigned,int,int);
@@ -426,7 +430,7 @@ bool CharacterOnField(int id) {
     return pool && reinterpret_cast<void*(__thiscall*)(void*,int)>(0x00971709)(pool,id)!=nullptr;
 }
 bool (*OnField)(int)=CharacterOnField;
-Window placeButton; // hover, press and the button's rectangle; never a native window itself
+Window placeButton; // hover, press and the buttons' rectangles; never a native window itself
 bool userInfoRemote=false;
 int& UserInfoField(void* self,int offset){return *reinterpret_cast<int*>(static_cast<char*>(self)+offset);}
 bool PlainPage(void* self){return UserInfoField(self,0x660)==0;}
@@ -466,13 +470,13 @@ bool PaintPlace() {
     const auto& p=botView.profile;bool self=(p.flags&MapleProtocol::PlaceSelf)!=0;auto names=PlaceNames(p.mapName);
     std::vector<unsigned char> shape(size_t(PlaceWidth)*PlaceHeight);
     for(size_t i=0;i<shape.size();++i)shape[i]=static_cast<unsigned char>(placePanel->pixels[i]>>24);
-    RECT street=self?PlaceStreetWide:PlaceStreet;PlaceCell(PlaceLabel,true);PlaceCell(street,false);PlaceCell(PlaceName,false);
+    bool bot=!self && p.hire.id==p.id;RECT street=self?PlaceStreetWide:PlaceStreet,name=bot?PlaceNameShort:PlaceName;PlaceCell(PlaceLabel,true);PlaceCell(street,false);PlaceCell(name,false);
     HDC dc=placePanel->dc;auto inner=[](RECT r){r.left+=4;r.right-=2;return r;};
     Outlined(dc,PlaceLabel,Text(L"bvPlace"),RGB(255,255,255),RGB(153,51,102));
     auto channel=ChannelText(p.channel),where=names.first.empty()?channel:channel+L" "+names.first;RECT box=inner(street);
     if(TextWidth(dc,where)>box.right-box.left)where=channel;
     Write(dc,box,where,(p.flags&MapleProtocol::PlaceOtherChannel)?Palette::Amber:Palette::Ink);
-    Write(dc,inner(PlaceName),names.second,Palette::Ink);
+    Write(dc,inner(name),names.second,Palette::Ink);
     placeButton.buttons.clear();
     if(!self) {
         if(!placeButton.image)placeButton.image=std::make_unique<Bitmap>(PlaceWidth,PlaceHeight);
@@ -480,6 +484,7 @@ bool PaintPlace() {
         GdiFlush();std::fill(placeButton.image->pixels,placeButton.image->pixels+PlaceWidth*PlaceHeight,0);
         memcpy(placeButton.image->pixels,placePanel->pixels,size_t(PlaceWidth)*PlaceHeight*4);
         ButtonAt(placeButton,placeButton.image->dc,PlaceButtonId,PlaceButton,L"bvWarp",(p.flags&MapleProtocol::PlaceWarpable)!=0);
+        if(bot)ButtonAt(placeButton,placeButton.image->dc,RecruitButtonId,RecruitButton,(p.hire.flags&MapleProtocol::BotMate)?L"bvMate":L"bvInvite");
         GdiFlush();memcpy(placePanel->pixels,placeButton.image->pixels,size_t(PlaceWidth)*PlaceHeight*4);
     }
     GdiFlush();for(size_t i=0;i<shape.size();++i)placePanel->pixels[i]=(placePanel->pixels[i]&0xFFFFFF)|(DWORD(shape[i])<<24);
@@ -494,9 +499,12 @@ void __fastcall UserInfoDraw(void* self,void*,RECT* rect) {
         Method<Release>(canvas,8)(canvas);
     }
 }
-bool OnPlaceButton(void* self,int x,int y) {
-    if(!PlaceShown(self) || (botView.profile.flags&(MapleProtocol::PlaceSelf|MapleProtocol::PlaceWarpable))!=MapleProtocol::PlaceWarpable)return false;
-    POINT p{x,y-PlaceTop};return PtInRect(&PlaceButton,p)!=0;
+// The button at a point of the window, or 0.
+int OnPlaceButton(void* self,int x,int y) {
+    const auto& place=botView.profile;if(!PlaceShown(self) || (place.flags&MapleProtocol::PlaceSelf))return 0;
+    POINT p{x,y-PlaceTop};
+    if((place.flags&MapleProtocol::PlaceWarpable) && PtInRect(&PlaceButton,p))return PlaceButtonId;
+    return place.hire.id==place.id && PtInRect(&RecruitButton,p)?RecruitButtonId:0;
 }
 // The native body is one drag handle (1); over the button the press must reach the window (2).
 int __fastcall UserInfoHit(void* self,void*,int x,int y,void** control) {
@@ -509,16 +517,18 @@ void PlaceButtonState(void* self,int hover,int pressed) {
     placeButton.hover=hover;placeButton.pressed=pressed;invalidateRect(self,nullptr);
 }
 void __fastcall UserInfoMouse(void* input,void*,unsigned msg,unsigned state,int x,int y) {
-    void* self=static_cast<char*>(input)-4;bool over=OnPlaceButton(self,x,y);
-    if(msg==WM_LBUTTONDOWN && over){PlaceButtonState(self,PlaceButtonId,PlaceButtonId);return;}
-    if(msg==WM_LBUTTONUP && placeButton.pressed==PlaceButtonId) {
-        PlaceButtonState(self,over?PlaceButtonId:-1,-1);if(over)AskBotWarp(botView.profile.id);return;
+    void* self=static_cast<char*>(input)-4;int over=OnPlaceButton(self,x,y);
+    if(msg==WM_LBUTTONDOWN && over){PlaceButtonState(self,over,over);return;}
+    if(msg==WM_LBUTTONUP && placeButton.pressed>0) {
+        bool clicked=over==placeButton.pressed;PlaceButtonState(self,over?over:-1,-1);
+        if(clicked)AskBotPlace(botView.profile.id,over==RecruitButtonId);
+        return;
     }
     userInfoButton(input,msg,state,x,y);
 }
 int __fastcall UserInfoMouseMove(void* input,void*,int x,int y) {
     void* self=static_cast<char*>(input)-4;
-    PlaceButtonState(self,OnPlaceButton(self,x,y)?PlaceButtonId:-1,placeButton.pressed);
+    int over=OnPlaceButton(self,x,y);PlaceButtonState(self,over?over:-1,placeButton.pressed);
     return userInfoMove(input,x,y);
 }
 void __fastcall UserInfoMouseEnter(void* input,void*,int entered) {
@@ -568,7 +578,7 @@ BotPlace PlaceOf(const MapleProtocol::Snapshot& s) {
     BotPlace p;
     for(const auto& r:s.rows)if(r.kind==MapleProtocol::ProfilePlace) {
         p.id=r.id;p.map=r.icon;p.channel=r.max;p.flags=r.flags;p.cost=r.cost;p.name=r.label;p.mapName=r.info;p.reason=s.message;
-    }
+    } else if(r.kind==MapleProtocol::ProfileHire)p.hire=r;
     return p;
 }
 NativeLook LookOf(const MapleProtocol::Snapshot& s) {
@@ -595,12 +605,16 @@ void BotsOnProfile(const MapleProtocol::Snapshot& s) {
     auto place=PlaceOf(s);if(!place.id)return;
     bool quote=botView.waiting && s.sequence==botView.waiting;
     if(!quote || botView.profile.id==place.id){botView.profile=place;botView.look=LookOf(s);InvalidateUserInfo();}
+    if(quote && botView.quoteHire){botView.waiting=0;if(place.hire.id)OpenBotHire(place.hire);else CloseBotAsk();return;}
     if(quote){botView.waiting=0;botView.hiring=false;botView.ask=place;botView.error.clear();Show(warpAskWindow);}
 }
 void BotsOnList(MapleProtocol::Snapshot& s) {
     botView.rows=std::move(s.rows);botView.online=s.value;botView.channel=s.extra;botView.note=s.message;botView.loaded=true;botView.lastRefresh=GetTickCount();
-    if(botView.hiring && botView.waiting && s.sequence==botView.waiting)CloseBotAsk();
-    if(!s.title.empty())HelperStatus(s.title,Palette::Green); // what became of a recruiting request
+    for(const auto& r:botView.rows)if(r.id==botView.profile.id && botView.profile.hire.id==r.id){botView.profile.hire=r;InvalidateUserInfo();}
+    bool answer=botView.hiring && botView.waiting && s.sequence==botView.waiting;if(answer)CloseBotAsk();
+    // What became of a recruiting request. Without the list window the small one says it.
+    if(!s.title.empty())HelperStatus(s.title,Palette::Green);
+    if(answer && !s.title.empty() && !helperWindow.shown){botView.outcome=s.title;botView.outcomeSince=GetTickCount();Show(warpAskWindow);}
 }
 void BotsOnError(int action,const MapleProtocol::Snapshot& s) {
     if(s.sequence==botView.waiting)botView.waiting=0;

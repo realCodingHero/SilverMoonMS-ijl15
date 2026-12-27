@@ -979,6 +979,31 @@ int main(int argc,char** argv) {
                 *reinterpret_cast<int*>(info+0x660)=0;assert(PlaceShown(info));
             }
             UserInfoMouse(info+4,nullptr,WM_LBUTTONDOWN,0,20,20);assert(presses==1);
+            // A bot also gets a recruit button: it asks for a fresh price, then opens the hiring window.
+            {int y=PlaceTop+29;HideHelper();botView.waiting=0;assert(UserInfoHit(info,nullptr,240,y,nullptr)==1 && !botView.profile.hire.id);
+                auto offer=place;offer.meso=1284560;offer.rows.push_back({901,ProfileHire,PlaceWarpable|PlaceOtherChannel,64,412,104040000,1500,L"月下独酌",L"神射手\n射手训练场\n\n100000\n0\n0"});
+                wire(offer,0);assert(botView.profile.hire.id==901 && !warpAskWindow.shown && UserInfoHit(info,nullptr,240,y,nullptr)==2 && UserInfoHit(info,nullptr,100,y,nullptr)==1);
+                auto press=[&](int up){UserInfoMouse(info+4,nullptr,WM_LBUTTONDOWN,0,240,y);UserInfoMouse(info+4,nullptr,WM_LBUTTONUP,0,240,up);};
+                auto before=helper.sequence;press(PlaceTop+9);assert(helper.sequence==before && !botView.waiting); // released over the other button
+                press(y);assert(helper.sequence==before+1 && sentAction()==Profile && sentArg(8)==901 && sentArg(12)==ProfilePlaceOnly && botView.waiting && !warpAskWindow.shown);
+                offer.rows.back().info=L"神射手\n射手训练场\n\n120000\n0\n0";wire(offer,botView.waiting);
+                assert(warpAskWindow.shown && botView.hiring && !botView.waiting && BotHourly(botView.hire)==120000 && BotHireReady());
+                PaintBotAsk(warpAskWindow);Save(*warpAskWindow.image,directory/"userinfo-hire.bmp");
+                BotAskClick(HelperAskYes);assert(sentAction()==BotRecruit && sentArg(8)==901 && sentArg(12)==RecruitHire+1 && sentArg(16)==120000);
+                // The list is closed, so the small window tells the outcome; the button follows the new state.
+                MapleProtocol::Snapshot hired;hired.view=BotsView;hired.value=1;hired.extra=1;hired.title=L"月下独酌 答应了，马上过来。";hired.meso=1164560;
+                hired.rows={offer.rows.back()};hired.rows[0].kind=2;hired.rows[0].flags|=BotMate;wire(hired,botView.waiting);
+                assert(warpAskWindow.shown && !botView.hiring && botView.outcome==hired.title && (botView.profile.hire.flags&BotMate));
+                PaintBotAsk(warpAskWindow);Save(*warpAskWindow.image,directory/"userinfo-hired.bmp");assert(!buttonEnabled(warpAskWindow,HelperAskYes));
+                auto settled=helper.sequence;BotAskKey(VK_RETURN);assert(!warpAskWindow.shown && botView.outcome.empty() && helper.sequence==settled);
+                // The player's own window has neither button, a teleport quote never opens the hiring window.
+                botView.profile.flags|=PlaceSelf;assert(!OnPlaceButton(info,240,y));botView.profile.flags&=~PlaceSelf;
+                AskBotWarp(901);wire(offer,botView.waiting);assert(warpAskWindow.shown && !botView.hiring);CloseBotAsk();
+                if(auto back=Skin(PlaceBackground))for(bool mate:{false,true}) {
+                    botView.profile.hire.flags=mate?BotMate:0;assert(PaintPlace() && placeButton.buttons.size()==2);Bitmap composed(PlaceWidth,PlaceArtHeight+PlaceExtra);Sprite(composed,0,0,back);
+                    for(int py=0;py<PlaceHeight;++py)memcpy(composed.pixels+(PlaceTop+py)*PlaceWidth,placePanel->pixels+py*PlaceWidth,PlaceWidth*4);
+                    Save(composed,directory/(mate?"userinfo-mate.bmp":"userinfo-recruit.bmp"));}
+                wire(place,0);assert(!botView.profile.hire.id);}
             // Street and map are separate lines; long names and the other side of the channel text.
             assert(PlaceNames(L"金银岛 – 北部森林训练场IX").first==L"金银岛" && PlaceNames(L"金银岛 - 射手村").second==L"射手村" && PlaceNames(L"射手村").first.empty());
             {auto kept=botView.profile;botView.profile.mapName=L"金银岛 – 北部森林训练场IX";botView.profile.map=105040305;botView.profile.flags=PlaceWarpable;botView.profile.channel=1;*reinterpret_cast<int*>(info+0x660)=0;
