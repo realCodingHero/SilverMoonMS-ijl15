@@ -13,7 +13,7 @@ enum HelperButton {HelperBack=3001,HelperWarp=3002,HelperRefresh=3003,HelperBorr
     BookExchangeButton=3012,BookDecomposeButton=3013,BookDecomposeAllButton=3014,BookTab=2300,
     BookMapsButton=3015,BookRouteButton=3016,BookWarpButton=3017,
     TgTryButton=3018,TgApplyButton=3019,TgRestoreButton=3020,TgTab=2400,TgBaseRow=4000,TgSourceRow=4500,BotWarpRow=5000,BotInfoRow=5200,
-    BotJobTab=5400,BotNameBox=5410,BotLowBox=5411,BotHighBox=5412,BotSortLevel=5413,BotSortJob=5414,
+    BotJobTab=5400,BotNameBox=5410,BotLowBox=5411,BotHighBox=5412,BotSortLevel=5413,BotSortJob=5414,BotRecruitRow=5600,
     HelperExpandAll=3021,HelperCollapseAll=3022,HelperAskYes=3023,HelperAskNo=3024,
     BoostStep=3100,BoostPreset=3110, // steps: 3100+2*slider (down) / +1 (up); presets 3110..3113
     HelperTile=1000,TalismanTile=1600,HelperTab=2000,HelperHubTab=2100,TalismanTab=2200};
@@ -928,7 +928,7 @@ void HelperClick(Window& w,int id) {
     if(id!=HelperInput && id!=HelperAddId)helper.inputFocus=false;
     if(id<BotNameBox || id>BotHighBox) {
         // The word list covers rows: a click there only closes it.
-        bool words=!botView.words.empty();BotFocus(0);if(words && id>=BotWarpRow && id<BotJobTab)return;
+        bool words=!botView.words.empty();BotFocus(0);if(words && ((id>=BotWarpRow && id<BotJobTab) || id>=BotRecruitRow))return;
     }
     if(id==1 || id==HelperClose){HideHelper();return;}
     if(id==HelperInput){helper.inputFocus=true;HelperDirty();return;}
@@ -1194,7 +1194,7 @@ bool HelperReceive(const unsigned char* data,size_t size) {
         }
         case MapleProtocol::Error:
             if(action>=MapleProtocol::SalonCatalog && action<=MapleProtocol::SalonTry){SalonOnError(s.message);break;}
-            if(action>=MapleProtocol::Bots && action<=MapleProtocol::Profile){BotsOnError(action,s);break;}
+            if(action>=MapleProtocol::Bots && action<=MapleProtocol::BotRecruit){BotsOnError(action,s);break;}
             HelperStatus(s.message,Palette::Red);
             if(action==MapleProtocol::Warp)HelperRequest(MapleProtocol::Teleports,helper.category);
             // A refused borrow may mean the counts changed: show the server's current state.
