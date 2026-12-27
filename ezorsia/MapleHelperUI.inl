@@ -1093,6 +1093,7 @@ bool HelperReceive(const unsigned char* data,size_t size) {
         return true;
     }
     if(s.view==MapleProtocol::TransmogLooksView){TransmogOnLooks(s);return true;}
+    if(s.view==MapleProtocol::AskView){PartyAskOn(s);return true;}
     // The info window opens right after this one, whatever happened to the list since.
     if(s.view==MapleProtocol::ProfileView) {
         helper.meso=s.meso;helper.pending.erase(s.sequence);helper.loading=!helper.pending.empty();

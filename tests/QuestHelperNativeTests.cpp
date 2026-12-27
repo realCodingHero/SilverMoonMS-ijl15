@@ -1004,6 +1004,18 @@ int main(int argc,char** argv) {
                     for(int py=0;py<PlaceHeight;++py)memcpy(composed.pixels+(PlaceTop+py)*PlaceWidth,placePanel->pixels+py*PlaceWidth,PlaceWidth*4);
                     Save(composed,directory/(mate?"userinfo-mate.bmp":"userinfo-recruit.bmp"));}
                 wire(place,0);assert(!botView.profile.hire.id);}
+            // A question of the server waits for the small window, answers once and expires by itself.
+            {MapleProtocol::Snapshot question;question.view=AskView;question.value=71;question.extra=60;question.message=L"月下独酌 已有队伍，是否申请加入？\n同意后你会先离开现在的队伍。";
+                AskBotWarp(901);wire(place,botView.waiting);assert(warpAskWindow.shown && !partyAsk.open);
+                wire(question,0);assert(partyAsk.id==71 && !partyAsk.open);BotAskClick(HelperAskNo);assert(warpAskWindow.shown && partyAsk.open);
+                PaintBotAsk(warpAskWindow);Save(*warpAskWindow.image,directory/"party-ask.bmp");
+                auto count=helper.sequence;BotAskKey(VK_RETURN);AskBotWarp(901);assert(helper.sequence==count && partyAsk.open);
+                BotAskClick(HelperAskYes);assert(helper.sequence==count+1 && sentAction()==AskAnswer && sentArg(8)==71 && sentArg(12)==1 && !partyAsk.id && !warpAskWindow.shown);
+                question.value=72;question.message=L"队伍已满，需要请 狂龙猛呼戟 让出位置。它还有 85,300 金币的活没干完，要由你赔偿。是否支付？";wire(question,0);assert(partyAsk.open);
+                PaintBotAsk(warpAskWindow);Save(*warpAskWindow.image,directory/"party-ask-pay.bmp");
+                question.value=73;wire(question,0);BotAskKey(VK_ESCAPE);assert(sentAction()==AskAnswer && sentArg(8)==73 && sentArg(12)==0 && !warpAskWindow.shown);
+                question.extra=0;wire(question,0);assert(!partyAsk.id && !warpAskWindow.shown);
+                question.extra=60;wire(question,0);assert(partyAsk.open);BotsFieldChange();assert(!partyAsk.id && !warpAskWindow.shown);wire(place,0);}
             // Street and map are separate lines; long names and the other side of the channel text.
             assert(PlaceNames(L"金银岛 – 北部森林训练场IX").first==L"金银岛" && PlaceNames(L"金银岛 - 射手村").second==L"射手村" && PlaceNames(L"射手村").first.empty());
             {auto kept=botView.profile;botView.profile.mapName=L"金银岛 – 北部森林训练场IX";botView.profile.map=105040305;botView.profile.flags=PlaceWarpable;botView.profile.channel=1;*reinterpret_cast<int*>(info+0x660)=0;

@@ -69,16 +69,16 @@ constexpr uint16_t Opcode=0x1004;
 // Version 2 adds the Lone Adventurer's Talisman page, version 3 the custom teleport tab and the
 // boss-room boost page, version 4 the salon, version 5 the book exchange, version 6 the transmog
 // page, version 7 the bot list and character places, version 8 recruiting bots; the server answers with the client's version.
-constexpr uint8_t Version=8;
+constexpr uint8_t Version=9;
 enum Action:uint8_t {Hello=0,Hub=1,Feature=2,Teleports=3,Warp=4,Pet=5,PetSet=6,TalismanList=7,TalismanBorrow=8,
     CustomAdd=9,CustomRemove=10,Boost=11,BoostSet=12,BoostExit=13,
     SalonCatalog=14,SalonState=15,SalonFavorite=16,SalonApply=17,SalonUndo=18,SalonTry=19,
     Books=20,BookExchange=21,BookDecompose=22,BookDecomposeAll=23,BookMaps=24,BookRoute=25,BookWarp=26,
     TransmogList=27,TransmogSources=28,TransmogApply=29,TransmogRestore=30,TransmogTry=31,
-    Bots=32,BotWarp=33,Profile=34,BotRecruit=35};
+    Bots=32,BotWarp=33,Profile=34,BotRecruit=35,AskAnswer=36};
 enum View:uint8_t {Open=0,HubView=1,TeleportView=2,PetView=3,Done=4,Error=5,TalismanView=6,BoostView=7,
     SalonCatalogView=8,SalonStateView=9,BooksView=10,BookMapsView=11,BookRouteView=12,
-    TransmogView=13,TransmogSourcesView=14,TransmogLooksView=15,BotsView=16,ProfileView=17};
+    TransmogView=13,TransmogSourcesView=14,TransmogLooksView=15,BotsView=16,ProfileView=17,AskView=18};
 // Salon: kinds, catalogue rows (kind = gender, min = colour bits, max = page, icon = first id) and
 // state rows (kind 0-2 = favourites, then these).
 enum SalonKind:int {SalonHair=0,SalonFace=1,SalonSkin=2};
@@ -119,6 +119,8 @@ enum PlaceFlag:int {PlaceWarpable=1,PlaceSameMap=2,PlaceOtherChannel=4,PlaceFree
 // BotRecruit sends the bot and a mode, or RecruitHire plus the hours with the hourly price that was
 // confirmed; the answer is the bot list with the outcome as its title.
 constexpr int BotMate=32,BotHuntsHere=64,RecruitJoin=0,RecruitDismiss=1,RecruitHire=100,RecruitMaxHours=12;
+// Ask (unsolicited, version 9): value = the question's id, extra = seconds to answer it, message = the
+// question. AskAnswer sends the id and 1 (yes) or 0; a new question replaces the old one.
 enum ProfileRow:int {ProfilePlace=0,ProfilePart=1,ProfileEquip=2,ProfileCovered=3,ProfileHire=4};
 constexpr int ProfilePlaceOnly=1,BotsHubFeature=85;
 // Teleport categories shown by version 3 (Boss=0 and Event=3 remain for older clients only).
@@ -139,12 +141,12 @@ inline bool Parse(const unsigned char* p,size_t n,Snapshot& result) {
     if(!p || n>60000)return false;
     try {
         QuestProtocol::Reader r(p,n);if(r.number<uint8_t>()!=Version)return false;
-        Snapshot s;s.view=r.number<uint8_t>();if(s.view>ProfileView)return false;
+        Snapshot s;s.view=r.number<uint8_t>();if(s.view>AskView)return false;
         s.sequence=r.number<int>();s.character=r.number<int>();s.meso=r.number<int64_t>();
         s.cash=r.number<int>();s.maplePoint=r.number<int>();s.credit=r.number<int>();s.flags=r.number<uint8_t>();
         s.value=r.number<int>();s.extra=r.number<int>();s.title=r.string();s.message=r.string();
         unsigned count=r.number<uint16_t>();
-        if(count>200 || s.sequence<0 || s.character<=0 || (s.sequence==0 && s.view!=Open && s.view!=Done && s.view!=TransmogLooksView && s.view!=ProfileView))return false;
+        if(count>200 || s.sequence<0 || s.character<=0 || (s.sequence==0 && s.view!=Open && s.view!=Done && s.view!=TransmogLooksView && s.view!=ProfileView && s.view!=AskView))return false;
         for(unsigned i=0;i<count;++i) {
             Row row;row.id=r.number<int>();row.kind=r.number<uint8_t>();row.flags=r.number<uint8_t>();row.cost=r.number<int64_t>();
             row.min=r.number<int16_t>();row.max=r.number<int16_t>();row.icon=r.number<int>();row.label=r.string();row.info=r.string();
