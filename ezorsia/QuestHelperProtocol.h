@@ -68,14 +68,14 @@ namespace MapleProtocol {
 constexpr uint16_t Opcode=0x1004;
 // Version 2 adds the Lone Adventurer's Talisman page, version 3 the custom teleport tab and the
 // boss-room boost page, version 4 the salon, version 5 the book exchange, version 6 the transmog
-// page, version 7 the bot list and character places; the server answers with the client's version.
-constexpr uint8_t Version=7;
+// page, version 7 the bot list and character places, version 8 recruiting bots; the server answers with the client's version.
+constexpr uint8_t Version=8;
 enum Action:uint8_t {Hello=0,Hub=1,Feature=2,Teleports=3,Warp=4,Pet=5,PetSet=6,TalismanList=7,TalismanBorrow=8,
     CustomAdd=9,CustomRemove=10,Boost=11,BoostSet=12,BoostExit=13,
     SalonCatalog=14,SalonState=15,SalonFavorite=16,SalonApply=17,SalonUndo=18,SalonTry=19,
     Books=20,BookExchange=21,BookDecompose=22,BookDecomposeAll=23,BookMaps=24,BookRoute=25,BookWarp=26,
     TransmogList=27,TransmogSources=28,TransmogApply=29,TransmogRestore=30,TransmogTry=31,
-    Bots=32,BotWarp=33,Profile=34};
+    Bots=32,BotWarp=33,Profile=34,BotRecruit=35};
 enum View:uint8_t {Open=0,HubView=1,TeleportView=2,PetView=3,Done=4,Error=5,TalismanView=6,BoostView=7,
     SalonCatalogView=8,SalonStateView=9,BooksView=10,BookMapsView=11,BookRouteView=12,
     TransmogView=13,TransmogSourcesView=14,TransmogLooksView=15,BotsView=16,ProfileView=17};
@@ -113,6 +113,9 @@ enum TransmogFlag:int {TransmogWorn=1,TransmogChanged=2,TransmogFits=1};
 // Profile (also unsolicited, right before a CHAR_INFO packet): message = why teleporting is off;
 // one place row (max = channel, info = map name), then the look with values in cost.
 enum PlaceFlag:int {PlaceWarpable=1,PlaceSameMap=2,PlaceOtherChannel=4,PlaceFreeMarket=8,PlaceSelf=16};
+// Bot rows only: it is in the player's party or about to join. BotRecruit sends the bot and a mode;
+// the answer is the bot list with the outcome as its title.
+constexpr int BotMate=32,RecruitJoin=0,RecruitDismiss=1;
 enum ProfileRow:int {ProfilePlace=0,ProfilePart=1,ProfileEquip=2,ProfileCovered=3};
 constexpr int ProfilePlaceOnly=1,BotsHubFeature=85;
 // Teleport categories shown by version 3 (Boss=0 and Event=3 remain for older clients only).

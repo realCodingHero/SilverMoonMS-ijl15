@@ -851,6 +851,18 @@ int main(int argc,char** argv) {
             respond(list);helper.queue.clear();helper.pending.clear();helper.loading=false;PaintHelper(helperWindow);Save(*helperWindow.image,directory/"maple-bots.bmp");
             assert(botView.rows.size()==9 && botView.online==9 && buttonEnabled(helperWindow,BotWarpRow) && !buttonEnabled(helperWindow,BotWarpRow+2) && !buttonEnabled(helperWindow,BotWarpRow+3) && buttonEnabled(helperWindow,BotInfoRow+2));
             Wheel(helperWindow.native+4,nullptr,200,200,1);assert(helper.offset==1);helper.offset=0;PaintHelper(helperWindow);
+            // Recruiting: one request at a time, the outcome in the status line, party members on top.
+            {   Click(helperWindow,BotRecruitRow+4);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitJoin);
+                auto before=helper.sequence;Click(helperWindow,BotRecruitRow+5);assert(helper.sequence==before);
+                auto joined=list;joined.title=L"阿布布 已答应入队，正在过来。";joined.rows[4].flags|=BotMate;wire(joined,before);
+                PaintHelper(helperWindow);Save(*helperWindow.image,directory/"maple-bots-recruited.bmp");
+                assert(helper.status==joined.title && helper.statusColor==Palette::Green && botView.shown.front()==4 && botView.shown[1]==0);
+                Click(helperWindow,BotRecruitRow+4);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitDismiss && helper.status.empty());
+                MapleProtocol::Snapshot refused;refused.view=Error;refused.value=BotRecruit;refused.message=L"只有队长可以招募或请离机器人。";
+                wire(refused,helper.sequence);assert(helper.status==refused.message && helper.statusColor==Palette::Red);
+                auto plain=list;respond(plain);
+                helper.queue.clear();helper.pending.clear();helper.loading=false;helper.status.clear();PaintHelper(helperWindow);
+            }
             // Teleport asks for a fresh quote, then sends exactly what the dialog showed.
             // ---- Filters, order and the name box ----
             {   std::vector<bool> ime;BotTextInput=[](bool on){static_cast<void>(on);};
@@ -960,7 +972,7 @@ int main(int argc,char** argv) {
             botView.waiting=0;botView.profile.flags=PlaceSelf;*reinterpret_cast<int*>(info+0x664)=901;assert((!Skin(PlaceBackground) || PaintPlace()) && placeButton.buttons.empty() && UserInfoHit(info,nullptr,240,PlaceTop+9,nullptr)==1);
             BotsFieldChange();assert(!botView.profile.id && !warpAskWindow.shown);helper.pending.clear();
         }
-        puts("PASS bots: job and level filters, both orders, typed and IME name search, list, reasons, quoted teleport dialog, moved bot, info window name/look, place and button on its plain page");
+        puts("PASS bots: recruiting and dismissing, job and level filters, both orders, typed and IME name search, list, reasons, quoted teleport dialog, moved bot, info window name/look, place and button on its plain page");
     }
     // Verify writes into the ACTUAL v83 Canvas DLL, including tile boundaries.
     assert(SetCurrentDirectoryA(argv[1]));assert(SetDllDirectoryA(argv[1]));HMODULE pcom=LoadLibraryA("PCOM.dll");assert(pcom);

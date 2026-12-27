@@ -154,6 +154,8 @@ void ArrangeBots() {
         }
         return botView.ascending?a.min<b.min:a.min>b.min;
     });
+    // Recruited bots stay on top, whatever the order.
+    std::stable_partition(botView.shown.begin(),botView.shown.end(),[](int i){return (botView.rows[i].flags&MapleProtocol::BotMate)!=0;});
 }
 
 void BotStatusError(const std::wstring& text) {
@@ -237,13 +239,13 @@ void PaintBotRows(Window& w,HDC dc,int bottom) {
         if(botView.loaded)TextBlock(dc,{14,top+6,HelperWidth-14,top+40},botView.rows.empty()?botView.note:Text(L"bvNoMatch"),Palette::Muted);
         helper.offset=0;return;
     }
-    constexpr int RowHeight=38;int visible=(bottom-top)/RowHeight,maximum=(std::max)(0,int(botView.shown.size())-visible);
+    constexpr int RowHeight=39;int visible=(bottom-top)/RowHeight,maximum=(std::max)(0,int(botView.shown.size())-visible);
     helper.offset=(std::min)(helper.offset,maximum);
     constexpr int InfoLeft=HelperWidth-68,WarpLeft=InfoLeft-46,TextRight=WarpLeft-8;
     int y=top;
     for(int at=helper.offset;at<int(botView.shown.size()) && at<helper.offset+visible;++at,y+=RowHeight) {
-        int i=botView.shown[at];const auto& r=botView.rows[i];bool warpable=(r.flags&MapleProtocol::PlaceWarpable)!=0;
-        Write(dc,{12,y+4,96,y+18},r.label,Palette::Ink);
+        int i=botView.shown[at];const auto& r=botView.rows[i];bool warpable=(r.flags&MapleProtocol::PlaceWarpable)!=0,mate=(r.flags&MapleProtocol::BotMate)!=0;
+        Write(dc,{12,y+4,96,y+18},r.label,mate?Palette::Green:Palette::Ink);
         Write(dc,{98,y+4,140,y+18},L"Lv."+std::to_wstring(r.min),Palette::Blue);
         Write(dc,{142,y+4,TextRight-44,y+18},BotPart(r,0),Palette::Ink);
         constexpr UINT Right=DT_RIGHT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX;
@@ -253,8 +255,9 @@ void PaintBotRows(Window& w,HDC dc,int bottom) {
         int stateWidth=TextWidth(dc,state);
         Write(dc,{12,y+19,TextRight-stateWidth-6,y+33},BotPart(r,1),Palette::Muted);
         Write(dc,{TextRight-stateWidth,y+19,TextRight,y+33},state,!warpable?Palette::Faint:helper.meso>=r.cost?Palette::Green:Palette::Red,false,Right);
-        ButtonAt(w,dc,BotWarpRow+i,{WarpLeft,y+10,WarpLeft+43,y+27},L"bvWarp",warpable);
-        ButtonAt(w,dc,BotInfoRow+i,{InfoLeft,y+10,InfoLeft+43,y+27},L"bvDetail");
+        ButtonAt(w,dc,BotWarpRow+i,{WarpLeft,y+2,WarpLeft+43,y+19},L"bvWarp",warpable);
+        ButtonAt(w,dc,BotInfoRow+i,{InfoLeft,y+2,InfoLeft+43,y+19},L"bvDetail");
+        ButtonAt(w,dc,BotRecruitRow+i,{WarpLeft,y+20,InfoLeft+43,y+37},mate?L"bvDismiss":L"bvRecruit");
         Dotted(dc,10,HelperWidth-24,y+RowHeight-1);
     }
     if(maximum>0)ScrollbarAt(w,dc,{HelperWidth-18,top,HelperWidth-6,bottom},helper.offset,maximum,(std::max)(1,visible),true,1,108);
@@ -266,6 +269,13 @@ bool BotClick(int id) {
         // The first click picks a natural order, the next ones turn it around.
         bool job=id==BotSortJob;botView.ascending=job==botView.sortJob?!botView.ascending:job;botView.sortJob=job;
         BotSearchChanged();return true;
+    }
+    if(id>=BotRecruitRow && id<BotRecruitRow+200) {
+        int row=id-BotRecruitRow;if(row>=int(botView.rows.size()))return true;
+        for(const auto& p:helper.pending)if(p.second.first==MapleProtocol::BotRecruit)return true; // one at a time
+        const auto& r=botView.rows[row];helper.status.clear();
+        BotSend(MapleProtocol::BotRecruit,r.id,(r.flags&MapleProtocol::BotMate)?MapleProtocol::RecruitDismiss:MapleProtocol::RecruitJoin);
+        HelperDirty();return true;
     }
     int index=id>=BotInfoRow?id-BotInfoRow:id-BotWarpRow;
     if(id<BotWarpRow || id>=BotInfoRow+200 || index>=200)return false;
@@ -525,6 +535,7 @@ void BotsOnProfile(const MapleProtocol::Snapshot& s) {
 }
 void BotsOnList(MapleProtocol::Snapshot& s) {
     botView.rows=std::move(s.rows);botView.online=s.value;botView.channel=s.extra;botView.note=s.message;botView.loaded=true;botView.lastRefresh=GetTickCount();
+    if(!s.title.empty())HelperStatus(s.title,Palette::Green); // what became of a recruiting request
 }
 void BotsOnError(int action,const MapleProtocol::Snapshot& s) {
     if(s.sequence==botView.waiting)botView.waiting=0;
