@@ -848,19 +848,39 @@ int main(int argc,char** argv) {
             list.rows[0].flags=PlaceWarpable|PlaceFreeMarket;list.rows[0].icon=910000003;list.rows[0].info=L"英雄\n自由市场<3>\n";
             list.rows[2].flags=0;list.rows[2].cost=0;list.rows[2].icon=240040500;list.rows[2].info=L"火毒魔导师\n龙之巢穴入口\n未到访该地图";
             list.rows[3].flags=PlaceSameMap;list.rows[3].cost=0;list.rows[3].info=L"神射手\n射手训练场\n就在当前地图";
+            list.rows[3].flags|=BotHuntsHere;const int wages[]={196000,164000,98000,87600,125000,64000,9800,31000,45200};
+            for(int i=0;i<9;++i)list.rows[i].info+=L"\n"+std::to_wstring(wages[i])+L"\n0\n0";
             respond(list);helper.queue.clear();helper.pending.clear();helper.loading=false;PaintHelper(helperWindow);Save(*helperWindow.image,directory/"maple-bots.bmp");
             assert(botView.rows.size()==9 && botView.online==9 && buttonEnabled(helperWindow,BotWarpRow) && !buttonEnabled(helperWindow,BotWarpRow+2) && !buttonEnabled(helperWindow,BotWarpRow+3) && buttonEnabled(helperWindow,BotInfoRow+2));
             Wheel(helperWindow.native+4,nullptr,200,200,1);assert(helper.offset==1);helper.offset=0;PaintHelper(helperWindow);
-            // Recruiting: one request at a time, the outcome in the status line, party members on top.
-            {   Click(helperWindow,BotRecruitRow+4);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitJoin);
-                auto before=helper.sequence;Click(helperWindow,BotRecruitRow+5);assert(helper.sequence==before);
-                auto joined=list;joined.title=L"阿布布 已答应入队，正在过来。";joined.rows[4].flags|=BotMate;wire(joined,before);
+            // Hiring: the row shows the price, the dialog the hours and the total, members stay on top.
+            {   auto price=[&](int at){int64_t v=0;memcpy(&v,sentNow.data()+at,8);return v;};
+                auto dialog=[&](const char* file){PaintBotAsk(warpAskWindow);Save(*warpAskWindow.image,directory/file);};
+                assert(BotShortPrice(9999)==L"9,999" && BotShortPrice(125000)==L"12.5\x4E07" && BotShortPrice(1200000)==L"120\x4E07" && BotTimeLeft(65)==L"1:05");
+                auto before=helper.sequence;Click(helperWindow,BotRecruitRow+4);assert(warpAskWindow.shown && botView.hiring && helper.sequence==before);
+                helper.meso=1284560;
+                dialog("maple-bots-hire.bmp");
+                assert(BotHireTotal()==125000 && buttonEnabled(warpAskWindow,HelperAskYes) && !buttonEnabled(warpAskWindow,BotHoursLess));
+                assert(std::none_of(warpAskWindow.buttons.begin(),warpAskWindow.buttons.end(),[](const auto& b){return b.id==BotHireOther;}));
+                BotAskClick(BotHireOther);assert(helper.sequence==before); // nothing free about this one
+                for(int i=0;i<20;++i)BotAskClick(BotHoursMore);assert(botView.hours==RecruitMaxHours && !BotHireReady()); // 1,500,000 is more than the player has
+                for(int i=0;i<9;++i)BotAskClick(BotHoursLess);assert(botView.hours==3 && BotHireReady());
+                BotAskClick(HelperAskYes);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitHire+3 && price(16)==125000);
+                before=helper.sequence;BotAskKey(VK_RETURN);Click(helperWindow,BotRecruitRow+5);assert(helper.sequence==before && botView.hire.id==904); // paid only once
+                auto joined=list;joined.title=L"阿布布 已答应入队，正在过来。";joined.rows[4].flags|=BotMate;joined.rows[4].info=L"剑客\n射手训练场\n\n131000\n179\n250000";
+                auto refresh=list;wire(refresh,before+1000);assert(warpAskWindow.shown); // an ordinary refresh keeps the dialog
+                wire(joined,before);assert(!warpAskWindow.shown && !botView.hiring && !botView.waiting);
                 PaintHelper(helperWindow);Save(*helperWindow.image,directory/"maple-bots-recruited.bmp");
                 assert(helper.status==joined.title && helper.statusColor==Palette::Green && botView.shown.front()==4 && botView.shown[1]==0);
-                Click(helperWindow,BotRecruitRow+4);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitDismiss && helper.status.empty());
+                // A member: extend it or send it away with a refund.
+                Click(helperWindow,BotRecruitRow+4);dialog("maple-bots-extend.bmp");assert(BotRefund(botView.hire)==250000 && BotHourly(botView.hire)==131000 && buttonEnabled(warpAskWindow,BotHireOther));
+                BotAskClick(BotHireOther);assert(sentAction()==BotRecruit && sentArg(8)==904 && sentArg(12)==RecruitDismiss && price(16)==0 && helper.status.empty());
                 MapleProtocol::Snapshot refused;refused.view=Error;refused.value=BotRecruit;refused.message=L"只有队长可以招募或请离机器人。";
-                wire(refused,helper.sequence);assert(helper.status==refused.message && helper.statusColor==Palette::Red);
-                auto plain=list;respond(plain);
+                wire(refused,helper.sequence);assert(botView.error==refused.message && !BotHireReady());dialog("maple-bots-refused.bmp");
+                before=botView.waiting;BotAskClick(HelperAskYes);BotAskClick(BotHireOther);assert(botView.waiting==before);BotAskClick(HelperAskNo);assert(!warpAskWindow.shown && !botView.hiring && botView.error.empty());
+                // On its own hunting map it joins for free.
+                Click(helperWindow,BotRecruitRow+3);dialog("maple-bots-free.bmp");BotAskClick(BotHireOther);assert(sentAction()==BotRecruit && sentArg(8)==903 && sentArg(12)==RecruitJoin);
+                auto plain=list;wire(plain,helper.sequence);assert(!warpAskWindow.shown);
                 helper.queue.clear();helper.pending.clear();helper.loading=false;helper.status.clear();PaintHelper(helperWindow);
             }
             // Teleport asks for a fresh quote, then sends exactly what the dialog showed.
