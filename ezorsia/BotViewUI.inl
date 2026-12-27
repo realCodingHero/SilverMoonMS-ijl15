@@ -17,6 +17,8 @@ struct BotViewState {
     BotPlace profile;NativeLook look{};
     // Confirmation: the quote, the request being waited for and what went wrong.
     BotPlace ask;int waiting=0;DWORD waitingSince=0;bool confirming=false;std::wstring error;
+    // The same small window hires a bot: its row as it was when the player clicked, and the hours.
+    bool hiring=false;MapleProtocol::Row hire;int hours=1;
     // Filters and sorting are local to this view. job: 0 all, 1 beginner, 2..6 the five classes.
     // focus: 0 none, 1 name, 2 lowest level, 3 highest level. shown holds indexes into rows.
     std::wstring search,levels[2];int job=0,focus=0;bool sortJob=false,ascending=false;std::vector<int> shown;
@@ -171,10 +173,10 @@ int BotSend(int action,int arg,int arg2=0,int64_t arg3=0) {
 }
 void AskBotWarp(int id) {
     if(botView.waiting && GetTickCount()-botView.waitingSince<10000)return;
-    botView.confirming=false;botView.error.clear();
+    botView.hiring=false;botView.confirming=false;botView.error.clear();Hide(warpAskWindow);
     botView.waiting=BotSend(MapleProtocol::Profile,id,MapleProtocol::ProfilePlaceOnly);botView.waitingSince=GetTickCount();
 }
-void CloseBotAsk(){botView.waiting=0;botView.confirming=false;botView.error.clear();Hide(warpAskWindow);}
+void CloseBotAsk(){botView.waiting=0;botView.hiring=false;botView.confirming=false;botView.error.clear();Hide(warpAskWindow);}
 bool BotAskReady() {
     return !botView.waiting && botView.error.empty() && (botView.ask.flags&MapleProtocol::PlaceWarpable) && helper.meso>=botView.ask.cost;
 }
@@ -185,6 +187,41 @@ void ConfirmBotWarp() {
 }
 std::wstring ChannelText(int channel){return Format(Text(L"bvChannel"),std::to_wstring(channel));}
 std::wstring BotPart(const MapleProtocol::Row& r,int part){return TalismanPart(r,part);}
+
+// ---- Hiring -----------------------------------------------------------------------------
+int64_t BotHourly(const MapleProtocol::Row& r){return _wtoi64(BotPart(r,3).c_str());}
+int BotMinutes(const MapleProtocol::Row& r){return _wtoi(BotPart(r,4).c_str());}
+int64_t BotRefund(const MapleProtocol::Row& r){return _wtoi64(BotPart(r,5).c_str());}
+std::wstring BotTimeLeft(int minutes) {
+    auto rest=std::to_wstring(minutes%60);return std::to_wstring(minutes/60)+(rest.size()<2?L":0":L":")+rest;
+}
+// Short enough for the button of a row: 12.5 with the unit of the language (10,000 or 1,000).
+std::wstring BotShortPrice(int64_t meso) {
+    const int64_t unit=Client::SwitchChinese?10000:1000;if(meso<unit)return Amount(meso);
+    auto tenths=(meso*10+unit/2)/unit;auto text=std::to_wstring(tenths/10);
+    if(tenths%10 && tenths<1000)text+=L"."+std::to_wstring(tenths%10);
+    return text+Text(L"bvPriceUnit");
+}
+std::wstring BotRecruitCaption(const MapleProtocol::Row& r) {
+    if(int minutes=BotMinutes(r))return Format(Text(L"bvHired"),BotTimeLeft(minutes));
+    if(r.flags&MapleProtocol::BotMate)return Text(L"bvMate");
+    if(r.flags&MapleProtocol::BotHuntsHere)return Text(L"bvRecruitFree");
+    return Format(Text(L"bvRecruit"),BotShortPrice(BotHourly(r)));
+}
+int64_t BotHireTotal(){return BotHourly(botView.hire)*botView.hours;}
+bool BotHireReady(){return botView.hiring && !botView.waiting && botView.error.empty() && BotHourly(botView.hire)>0 && helper.meso>=BotHireTotal();}
+// The second button: dismiss a member, call back one that is still paid, or join on its own map.
+int BotOtherMode(){return (botView.hire.flags&MapleProtocol::BotMate)?MapleProtocol::RecruitDismiss:MapleProtocol::RecruitJoin;}
+bool BotHasOther(){return (botView.hire.flags&(MapleProtocol::BotMate|MapleProtocol::BotHuntsHere)) || BotMinutes(botView.hire);}
+void OpenBotHire(const MapleProtocol::Row& row) {
+    if(botView.waiting && GetTickCount()-botView.waitingSince<10000)return;
+    botView.waiting=0;botView.confirming=false;botView.error.clear();botView.hiring=true;botView.hire=row;botView.hours=1;Show(warpAskWindow);Invalidate(warpAskWindow);
+}
+void SendBotRecruit(int mode,int64_t price=0) {
+    helper.status.clear();botView.confirming=true;
+    botView.waiting=BotSend(MapleProtocol::BotRecruit,botView.hire.id,mode,price);botView.waitingSince=GetTickCount();Invalidate(warpAskWindow);
+}
+void ConfirmBotHire(){if(BotHireReady())SendBotRecruit(MapleProtocol::RecruitHire+botView.hours,BotHourly(botView.hire));}
 
 // ---- List page ------------------------------------------------------------------------
 void BotInput(Window& w,HDC dc,int id,RECT box,int focus,const std::wstring& text,const wchar_t* hint) {
@@ -257,7 +294,7 @@ void PaintBotRows(Window& w,HDC dc,int bottom) {
         Write(dc,{TextRight-stateWidth,y+19,TextRight,y+33},state,!warpable?Palette::Faint:helper.meso>=r.cost?Palette::Green:Palette::Red,false,Right);
         ButtonAt(w,dc,BotWarpRow+i,{WarpLeft,y+2,WarpLeft+43,y+19},L"bvWarp",warpable);
         ButtonAt(w,dc,BotInfoRow+i,{InfoLeft,y+2,InfoLeft+43,y+19},L"bvDetail");
-        ButtonAt(w,dc,BotRecruitRow+i,{WarpLeft,y+20,InfoLeft+43,y+37},mate?L"bvDismiss":L"bvRecruit");
+        CaptionButton(w,dc,BotRecruitRow+i,{WarpLeft,y+20,InfoLeft+43,y+37},BotRecruitCaption(r),true);
         Dotted(dc,10,HelperWidth-24,y+RowHeight-1);
     }
     if(maximum>0)ScrollbarAt(w,dc,{HelperWidth-18,top,HelperWidth-6,bottom},helper.offset,maximum,(std::max)(1,visible),true,1,108);
@@ -272,10 +309,7 @@ bool BotClick(int id) {
     }
     if(id>=BotRecruitRow && id<BotRecruitRow+200) {
         int row=id-BotRecruitRow;if(row>=int(botView.rows.size()))return true;
-        for(const auto& p:helper.pending)if(p.second.first==MapleProtocol::BotRecruit)return true; // one at a time
-        const auto& r=botView.rows[row];helper.status.clear();
-        BotSend(MapleProtocol::BotRecruit,r.id,(r.flags&MapleProtocol::BotMate)?MapleProtocol::RecruitDismiss:MapleProtocol::RecruitJoin);
-        HelperDirty();return true;
+        OpenBotHire(botView.rows[row]);return true;
     }
     int index=id>=BotInfoRow?id-BotInfoRow:id-BotWarpRow;
     if(id<BotWarpRow || id>=BotInfoRow+200 || index>=200)return false;
@@ -292,6 +326,26 @@ void BotsUpdate(DWORD now) {
 }
 
 // ---- Teleport confirmation --------------------------------------------------------------
+void PaintBotHire(Window& w,HDC dc,int width,int height) {
+    const auto& r=botView.hire;int y=30,minutes=BotMinutes(r);bool mate=(r.flags&MapleProtocol::BotMate)!=0;auto refund=BotRefund(r);
+    Write(dc,{16,y,width-16,y+14},Format(Text(L"bvHourly"),Amount(BotHourly(r))),Palette::Ink);
+    if(minutes)Write(dc,{16,y,width-16,y+14},Format(Text(L"bvTimeLeft"),BotTimeLeft(minutes)),Palette::Green,false,DT_RIGHT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+    y+=17;
+    auto hint=mate && refund?Format(Text(L"bvHireRefund"),Amount(refund)):Text(!mate && (r.flags&MapleProtocol::BotHuntsHere)?L"bvHireHere":L"bvHireHint");
+    TextBlock(dc,{16,y,width-16,y+30},hint,Palette::Muted);y+=31;
+    Dotted(dc,16,width-16,y,Palette::StripEdge);y+=5;
+    Write(dc,{16,y,70,y+17},Text(L"bvHours"),Palette::Ink);
+    CaptionButton(w,dc,BotHoursLess,{72,y,92,y+17},L"-",!botView.waiting && botView.hours>1);
+    Write(dc,{92,y,120,y+17},std::to_wstring(botView.hours),Palette::Blue,false,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+    CaptionButton(w,dc,BotHoursMore,{120,y,140,y+17},L"+",!botView.waiting && botView.hours<MapleProtocol::RecruitMaxHours);
+    bool enough=helper.meso>=BotHireTotal();
+    Write(dc,{146,y,width-16,y+17},Text(L"cost")+L": "+Amount(BotHireTotal()),Palette::Red,false,DT_RIGHT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);y+=20;
+    Write(dc,{16,y,width-16,y+14},botView.confirming?Text(L"processing"):Text(L"meso")+L": "+Amount(helper.meso),enough?Palette::Muted:Palette::Red);
+    int bar=height-26;
+    ButtonAt(w,dc,HelperAskYes,{16,bar,100,bar+17},mate || minutes?L"bvExtend":L"bvHire",BotHireReady());
+    if(BotHasOther())ButtonAt(w,dc,BotHireOther,{108,bar,192,bar+17},mate?L"bvDismiss":minutes?L"bvCallBack":L"bvJoinFree",!botView.waiting);
+    ButtonAt(w,dc,HelperAskNo,{200,bar,284,bar+17},L"cancel");
+}
 void PaintBotAsk(Window& w) {
     int width=BotAskWidth,height=BotAskHeight;
     if(!w.image)w.image=std::make_unique<Bitmap>(width,height);
@@ -302,9 +356,10 @@ void PaintBotAsk(Window& w) {
     std::vector<unsigned char> shape(size_t(width)*height,255);
     if(frame){GdiFlush();for(int i=0;i<width*height;++i)shape[i]=static_cast<unsigned char>(img.pixels[i]>>24);}
     else Fill(dc,{0,0,width,height},RGB(240,240,240));
-    Fill(dc,{5,5,width-5,19},RGB(255,255,255));Write(dc,{10,5,width-24,19},Text(L"mhAskTitle"));CloseButton(w,dc,width-20);
+    Fill(dc,{5,5,width-5,19},RGB(255,255,255));Write(dc,{10,5,width-24,19},botView.hiring?Format(Text(L"bvHireTitle"),botView.hire.label):Text(L"mhAskTitle"));CloseButton(w,dc,width-20);
     const auto& a=botView.ask;int y=32;bool warpable=(a.flags&MapleProtocol::PlaceWarpable)!=0;
     if(!botView.error.empty())TextBlock(dc,{16,y,width-16,y+84},botView.error,Palette::Red);
+    else if(botView.hiring)PaintBotHire(w,dc,width,height);
     else {
         bool market=(a.flags&MapleProtocol::PlaceFreeMarket)!=0;
         y+=TextBlock(dc,{16,y,width-16,y+30},!warpable?a.reason:market?Text(L"bvAskMarket"):Format(Text(L"mhAskWarp"),a.mapName),Palette::Ink)+3;
@@ -316,13 +371,22 @@ void PaintBotAsk(Window& w) {
             Write(dc,{16,y+16,width-16,y+30},botView.confirming?Text(L"processing"):Text(L"meso")+L": "+Amount(helper.meso),helper.meso>=a.cost?Palette::Muted:Palette::Red);
         }
     }
-    int bar=height-26;
-    if(botView.error.empty())ButtonAt(w,dc,HelperAskYes,{width/2-84,bar,width/2-4,bar+17},L"mhAskYes",BotAskReady());
-    ButtonAt(w,dc,HelperAskNo,{width/2+4,bar,width/2+84,bar+17},botView.error.empty()?L"cancel":L"close");
+    int bar=height-26;bool plain=!botView.hiring || !botView.error.empty();
+    if(botView.error.empty() && plain)ButtonAt(w,dc,HelperAskYes,{width/2-84,bar,width/2-4,bar+17},L"mhAskYes",BotAskReady());
+    if(plain)ButtonAt(w,dc,HelperAskNo,{width/2+4,bar,width/2+84,bar+17},botView.error.empty()?L"cancel":L"close");
     GdiFlush();for(int i=0;i<width*height;++i)img.pixels[i]=(img.pixels[i]&0xFFFFFF)|(DWORD(shape[i])<<24);
 }
-void BotAskClick(int id){if(id==HelperAskYes)ConfirmBotWarp();else if(id==HelperAskNo || id==1)CloseBotAsk();}
-void BotAskKey(unsigned key){if(key==VK_ESCAPE)CloseBotAsk();else if(key==VK_RETURN)ConfirmBotWarp();}
+void ConfirmBotAsk(){if(botView.hiring)ConfirmBotHire();else ConfirmBotWarp();}
+void BotAskClick(int id) {
+    if(id==HelperAskYes)ConfirmBotAsk();
+    else if(id==HelperAskNo || id==1)CloseBotAsk();
+    else if(!botView.hiring || botView.waiting || !botView.error.empty())return;
+    else if(id==BotHireOther){if(BotHasOther())SendBotRecruit(BotOtherMode());}
+    else if(id==BotHoursLess || id==BotHoursMore) {
+        botView.hours=(std::max)(1,(std::min)(MapleProtocol::RecruitMaxHours,botView.hours+(id==BotHoursMore?1:-1)));Invalidate(warpAskWindow);
+    }
+}
+void BotAskKey(unsigned key){if(key==VK_ESCAPE)CloseBotAsk();else if(key==VK_RETURN)ConfirmBotAsk();}
 void BotAskUpdate() {
     if(!InField()){CloseBotAsk();return;}
     if(botView.waiting && GetTickCount()-botView.waitingSince>10000){botView.waiting=0;botView.confirming=false;botView.error=Text(L"bvTimeout");Invalidate(warpAskWindow);}
@@ -531,10 +595,11 @@ void BotsOnProfile(const MapleProtocol::Snapshot& s) {
     auto place=PlaceOf(s);if(!place.id)return;
     bool quote=botView.waiting && s.sequence==botView.waiting;
     if(!quote || botView.profile.id==place.id){botView.profile=place;botView.look=LookOf(s);InvalidateUserInfo();}
-    if(quote){botView.waiting=0;botView.ask=place;botView.error.clear();Show(warpAskWindow);}
+    if(quote){botView.waiting=0;botView.hiring=false;botView.ask=place;botView.error.clear();Show(warpAskWindow);}
 }
 void BotsOnList(MapleProtocol::Snapshot& s) {
     botView.rows=std::move(s.rows);botView.online=s.value;botView.channel=s.extra;botView.note=s.message;botView.loaded=true;botView.lastRefresh=GetTickCount();
+    if(botView.hiring && botView.waiting && s.sequence==botView.waiting)CloseBotAsk();
     if(!s.title.empty())HelperStatus(s.title,Palette::Green); // what became of a recruiting request
 }
 void BotsOnError(int action,const MapleProtocol::Snapshot& s) {

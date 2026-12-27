@@ -109,13 +109,15 @@ enum TransmogFlag:int {TransmogWorn=1,TransmogChanged=2,TransmogFits=1};
 // (1 = cap, 11 = weapon, ...), cost = the real equip id, icon = the look. The client keeps the real
 // equips, so tooltips, requirements and attack speed stay the real equip's.
 // Bot list: value = bots online; rows: id = character, kind = channel, min = level, max = job id,
-// icon = map, cost = teleport price, info = "job \n map name \n why teleporting is off".
+// icon = map, cost = teleport price, info = "job \n map name \n why teleporting is off \n mesos per hour
+// \n paid minutes left \n mesos given back when it is dismissed now".
 // Profile (also unsolicited, right before a CHAR_INFO packet): message = why teleporting is off;
 // one place row (max = channel, info = map name), then the look with values in cost.
 enum PlaceFlag:int {PlaceWarpable=1,PlaceSameMap=2,PlaceOtherChannel=4,PlaceFreeMarket=8,PlaceSelf=16};
-// Bot rows only: it is in the player's party or about to join. BotRecruit sends the bot and a mode;
-// the answer is the bot list with the outcome as its title.
-constexpr int BotMate=32,RecruitJoin=0,RecruitDismiss=1;
+// Bot rows only: it is in the player's party or about to join; it hunts on this map, so joining is free.
+// BotRecruit sends the bot and a mode, or RecruitHire plus the hours with the hourly price that was
+// confirmed; the answer is the bot list with the outcome as its title.
+constexpr int BotMate=32,BotHuntsHere=64,RecruitJoin=0,RecruitDismiss=1,RecruitHire=100,RecruitMaxHours=12;
 enum ProfileRow:int {ProfilePlace=0,ProfilePart=1,ProfileEquip=2,ProfileCovered=3};
 constexpr int ProfilePlaceOnly=1,BotsHubFeature=85;
 // Teleport categories shown by version 3 (Boss=0 and Event=3 remain for older clients only).
